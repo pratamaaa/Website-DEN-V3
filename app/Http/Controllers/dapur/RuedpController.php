@@ -5,6 +5,7 @@ namespace App\Http\Controllers\dapur;
 use App\Http\Controllers\Controller;
 use App\Models\Ruedp;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Yajra\DataTables\Facades\DataTables;
 
 class RuedpController extends Controller
@@ -63,6 +64,8 @@ class RuedpController extends Controller
                 'urutan' => $req->urutan,
             ]);
 
+            Cache::forget('frontend:home:index');
+
             audit_log('Tambah RUED Provinsi: '.$ruedp->status_penyusunan, 'RUEDp');
 
             return response()->json([
@@ -107,6 +110,7 @@ class RuedpController extends Controller
                 'pertanggal' => $req->pertanggal,
                 'urutan' => $req->urutan,
             ]);
+            Cache::forget('frontend:home:index');
 
             audit_log('Update RUED Provinsi: '.$ruedp->status_penyusunan, 'RUEDp');
 
@@ -135,6 +139,7 @@ class RuedpController extends Controller
         $ruedp = Ruedp::findOrFail($req->id);
         $nama = $ruedp->status_penyusunan;
         $ruedp->delete();
+        Cache::forget('frontend:home:index');
 
         audit_log('Hapus RUED Provinsi: '.$nama, 'RUEDp');
 

@@ -10,6 +10,8 @@ class Ruedp extends Model
 
     protected $primaryKey = 'id_ruedp';
 
+    public $timestamps = false;
+
     protected $fillable = [
         'status_penyusunan',
         'jumlah_provinsi',

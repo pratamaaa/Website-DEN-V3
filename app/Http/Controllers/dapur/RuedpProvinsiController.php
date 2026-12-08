@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\RuedpProvinsi;
 use App\Models\RuedpStatus;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Yajra\DataTables\Facades\DataTables;
 
 class RuedpProvinsiController extends Controller
@@ -120,7 +121,7 @@ class RuedpProvinsiController extends Controller
             'tanggal_update' => $req->tanggal_update,
             'keterangan' => $req->keterangan,
         ]);
-
+        Cache::forget('frontend:home:index');
         audit_log('Tambah Provinsi RUED: '.$provinsi->nama_provinsi, 'RUEDPProvinsi');
 
         return response()->json(['result' => 'success', 'message' => 'Save successfully']);
@@ -147,7 +148,7 @@ class RuedpProvinsiController extends Controller
             'tanggal_update' => $req->tanggal_update,
             'keterangan' => $req->keterangan,
         ]);
-
+        Cache::forget('frontend:home:index');
         audit_log('Update Provinsi RUED: '.$provinsi->nama_provinsi, 'RUEDPProvinsi');
 
         return response()->json(['result' => 'success', 'message' => 'Update successfully']);
@@ -158,7 +159,7 @@ class RuedpProvinsiController extends Controller
         $provinsi = RuedpProvinsi::findOrFail($req->id);
         $nama = $provinsi->nama_provinsi;
         $provinsi->delete();
-
+        Cache::forget('frontend:home:index');
         audit_log('Hapus Provinsi RUED: '.$nama, 'RUEDPProvinsi');
 
         return response()->json(['result' => 'success', 'message' => 'Deleting data successfully']);
