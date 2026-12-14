@@ -6,7 +6,9 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\View;
+use Illuminate\Support\Str;
 use Response;
 
 class HomeController extends Controller
@@ -20,7 +22,7 @@ class HomeController extends Controller
 
 public function index()
 {
-    $homeData = Cache::remember('frontend:home:index', 600, function () {
+    $homeData = Cache::remember('frontend:home:index', 60, function () {
         return [
             'sliders' => DB::table('image_slider')
                 ->where('is_active', 'yes')
@@ -377,7 +379,8 @@ public function index()
 
     public function publikasi($slug)
     {
-        $kategori = DB::table('publikasi_kategori')->where('slug', $slug);
+        $kategori = DB::table('publikasi_kategori')
+            ->whereRaw('LOWER(slug) = ?', [strtolower($slug)]);
 
         if ($kategori->count() == 0) {
             $data['judulhalaman'] = '';
@@ -391,19 +394,136 @@ public function index()
             ->join('publikasi_kategori as kat', 'pub.id_publikasi_kategori', '=', 'kat.id_publikasi_kategori')
             ->where('pub.id_publikasi_kategori', $id_kategori)
             ->orderBy('pub.tanggal_publikasi', 'desc')
-            ->paginate(6);
+            ->paginate(12);
+        $this->set_publikasi_detail_slugs($data['data']);
         $data['katpublikasi'] = DB::table('publikasi_kategori')->orderBy('urutan', 'asc');
         $data['slug'] = $slug;
 
         return view('depan.publikasi', $data);
     }
 
+    public function publikasi_detail($slug)
+    {
+        $slugMap = $this->publikasi_detail_slug_map();
+
+        if (ctype_digit((string) $slug)) {
+            $id = (int) $slug;
+            abort_if(! isset($slugMap[$id]), 404);
+
+            return redirect(url('/publikasi-detail/'.$slugMap[$id]), 301);
+        }
+
+        $canonicalSlug = Str::slug($slug);
+        $id = array_search($canonicalSlug, $slugMap, true);
+        abort_if($id === false, 404);
+
+        if ($slug !== $canonicalSlug) {
+            return redirect(url('/publikasi-detail/'.$canonicalSlug), 301);
+        }
+
+        $publikasi = DB::table('publikasi as pub')
+            ->join('publikasi_kategori as kat', 'pub.id_publikasi_kategori', '=', 'kat.id_publikasi_kategori')
+            ->select('pub.*', 'kat.nama_kategori', 'kat.slug')
+            ->where('pub.id_publikasi', $id)
+            ->first();
+
+        abort_if(! $publikasi, 404);
+
+        DB::table('publikasi')->where('id_publikasi', $id)->increment('hits');
+        $publikasi->hits = (int) ($publikasi->hits ?? 0) + 1;
+        $publikasi->file_metadata = $this->publikasi_file_metadata($publikasi);
+
+        $data['judulhalaman'] = 'Baca Publikasi';
+        $data['publikasi'] = $publikasi;
+
+        return view('depan.publikasi_detail', $data);
+    }
+
+    private function publikasi_file_metadata($publikasi): array
+    {
+        $extension = strtolower(pathinfo((string) $publikasi->berkas, PATHINFO_EXTENSION));
+        $metadata = [
+            'type' => $extension !== '' ? strtoupper($extension) : 'FILE',
+            'size_bytes' => null,
+        ];
+
+        if (empty($publikasi->berkas) || $publikasi->berkas_sumber !== 'internal') {
+            return $metadata;
+        }
+
+        $path = public_path('uploads/publikasi/'.basename((string) $publikasi->berkas));
+        if (! is_file($path) || ! is_readable($path)) {
+            Log::warning('Internal publication file is missing or unreadable.', [
+                'publication_id' => $publikasi->id_publikasi,
+            ]);
+
+            return $metadata;
+        }
+
+        $size = filesize($path);
+        if ($size === false) {
+            Log::warning('Unable to read internal publication file size.', [
+                'publication_id' => $publikasi->id_publikasi,
+            ]);
+
+            return $metadata;
+        }
+
+        $metadata['size_bytes'] = $size;
+
+        return $metadata;
+    }
+
+    private function publikasi_detail_slug_map()
+    {
+        $publikasi = DB::table('publikasi as pub')
+            ->join('publikasi_kategori as kat', 'pub.id_publikasi_kategori', '=', 'kat.id_publikasi_kategori')
+            ->select('pub.id_publikasi', 'pub.judul_publikasi', 'pub.tanggal_publikasi', 'kat.slug as kategori_slug')
+            ->get();
+
+        $groups = $publikasi->groupBy(function ($item) {
+            return Str::slug((string) $item->judul_publikasi) ?: 'publikasi';
+        });
+
+        $slugMap = [];
+
+        foreach ($groups as $titleSlug => $items) {
+            foreach ($items as $item) {
+                $slug = $titleSlug;
+
+                if ($items->count() > 1) {
+                    $tanggal = Str::slug(substr((string) $item->tanggal_publikasi, 0, 10));
+                    $slug .= '-'.Str::slug((string) $item->kategori_slug);
+                    if ($tanggal !== '') {
+                        $slug .= '-'.$tanggal;
+                    }
+                }
+
+                $slugMap[$item->id_publikasi] = $slug;
+            }
+        }
+
+        return $slugMap;
+    }
+
+    private function set_publikasi_detail_slugs($publikasi)
+    {
+        $slugMap = $this->publikasi_detail_slug_map();
+
+        $publikasi->getCollection()->transform(function ($item) use ($slugMap) {
+            $item->detail_slug = $slugMap[$item->id_publikasi] ?? Str::slug((string) $item->judul_publikasi);
+
+            return $item;
+        });
+    }
+
     public function publikasi_cari(Request $req)
     {
-        $keyword = $req->post('katakunci');
-        $slug = $req->post('slug');
+        $keyword = trim((string) $req->post('katakunci', ''));
+        $slug = (string) $req->post('slug', '');
 
-        $katpub = DB::table('publikasi_kategori')->where('slug', $slug);
+        $katpub = DB::table('publikasi_kategori')
+            ->whereRaw('LOWER(slug) = ?', [strtolower($slug)]);
         if ($katpub->count() != 0) {
             $id_katpub = $katpub->first()->id_publikasi_kategori;
         } else {
@@ -414,8 +534,9 @@ public function index()
         $data['data'] = DB::table('publikasi as pub')
             ->join('publikasi_kategori as kat', 'pub.id_publikasi_kategori', '=', 'kat.id_publikasi_kategori')
             ->where('pub.id_publikasi_kategori', $id_katpub)
-            ->where('pub.judul_publikasi', 'like', '%'.$keyword.'%')
-            ->paginate(6);
+            ->whereRaw('LOWER(pub.judul_publikasi) LIKE ?', ['%'.Str::lower($keyword).'%'])
+            ->paginate(12);
+        $this->set_publikasi_detail_slugs($data['data']);
         $data['katpublikasi'] = DB::table('publikasi_kategori')->orderBy('urutan', 'asc');
         $data['slug'] = $slug;
 

@@ -41,6 +41,7 @@ Route::controller(HomeController::class)->group(function () {
     Route::get('/reformasi-birokrasi/{slug}', 'reformasi_birokrasi');
     Route::post('/reformasi-birokrasi-cari', 'reformasi_birokrasi_cari');
 
+    Route::get('/publikasi-detail/{slug}', 'publikasi_detail');
     Route::get('/publikasi/{slug}', 'publikasi');
     Route::post('/publikasi-cari', 'publikasi_cari');
 
